@@ -1,0 +1,12 @@
+json
+
+{
+   "Name" : "Format",
+   "Ret" : 100,
+   "SessionID" : "0x00000000",
+   "Format" : {
+      "Profile" : "960",
+      "Vstd" : "PAL"
+   }
+}
+

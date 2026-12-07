@@ -1,0 +1,205 @@
+#!/bin/sh
+#
+# Day/Night IR-Cut & Low-Light Enhancement Controller
+# for Xiongmai XM510 SoC with OnSemi AR0130 Sensor under OpenIPC.
+#
+# Configuration via /etc/ircut.conf:
+#   TRIGGER="ldr" | "majestic"       (default: "ldr")
+#   NIGHT_PROFILE="balanced" | "max" (default: "balanced")
+
+ISP_CMD="/usr/sbin/xm_isp_cmd"
+STATE_FILE="/tmp/ircut_mode"
+TRIGGER="ldr"
+NIGHT_PROFILE="balanced"
+[ -f /etc/ircut.conf ] && . /etc/ircut.conf
+
+wait_for_pipeline() {
+    i=0
+    
+
+while [ $i -lt 20 ]; do
+        if [ -e /tmp/ispmsg ] && pidof majestic >/dev/null 2>&1; then
+            sleep 3
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 1
+    done
+}
+
+init_hw() {
+    # Enable SAR-ADC for onboard LDR light sensor
+    devmem 0x100200f8 32 0x03 >/dev/null
+
+    # Configure IR-Cut H-bridge pinmux
+    devmem 0x100200a4 32 0x80 >/dev/null
+    devmem 0x100200a0 32 0x00 >/dev/null
+
+    # Freeze /usr/bin/isp internal day/night polling loop to prevent oscillation
+    $ISP_CMD 14 "debug 1" 2>/dev/null
+    isp_pid=$(pidof isp)
+    if [ -n "$isp_pid" ]; then
+        printf '\x01' | dd of="/proc/$isp_pid/mem" bs=1 seek=$((0x46368)) count=1 conv=notrunc 2>/dev/null
+    fi
+}
+
+pulse_ircut() {
+    dir=$1
+    for i in 1 2; do
+        devmem 0x10020104 32 "$dir" >/dev/null
+        devmem 0x10020100 32 0x1acce551 >/dev/null
+        devmem 0x10020108 32 0x01 >/dev/null
+        usleep 300000
+        devmem 0x10020108 32 0x00 >/dev/null
+        devmem 0x10020100 32 0x00000000 >/dev/null
+        usleep 200000
+    done
+}
+
+set_day() {
+    echo "Switching to DAY mode"
+    pulse_ircut 1
+
+    # Restore full color mode & daytime AWB gains
+    devmem 0x40071018 32 0x000 >/dev/null
+    devmem 0x40071000 32 0x01 >/dev/null
+    devmem 0x40076000 32 0x100 >/dev/null
+    devmem 0x40076004 32 0x12A >/dev/null
+    devmem 0x40076008 32 0x12A >/dev/null
+
+    # Restore linear 1:1 DRC curve
+    devmem 0x40072044 32 0x040 >/dev/null
+    devmem 0x40072048 32 0x080 >/dev/null
+    devmem 0x4007204c 32 0x0C0 >/dev/null
+    devmem 0x40072050 32 0x100 >/dev/null
+    devmem 0x40072054 32 0x140 >/dev/null
+    devmem 0x40072058 32 0x180 >/dev/null
+    devmem 0x4007205c 32 0x1C0 >/dev/null
+    devmem 0x40072060 32 0x200 >/dev/null
+    devmem 0x40072064 32 0x240 >/dev/null
+    devmem 0x40072068 32 0x280 >/dev/null
+    devmem 0x4007206c 32 0x2C0 >/dev/null
+    devmem 0x40072070 32 0x300 >/dev/null
+    devmem 0x40072074 32 0x340 >/dev/null
+    devmem 0x40072078 32 0x380 >/dev/null
+    devmem 0x4007207c 32 0x3C0 >/dev/null
+
+    # Hand exposure control back to hardware auto-AE
+    $ISP_CMD 0 0 0 0 2>/dev/null
+    echo "day" > "$STATE_FILE"
+}
+
+set_night() {
+    pulse_ircut 0
+    devmem 0x40071018 32 0x100 >/dev/null
+    devmem 0x40071000 32 0x01 >/dev/null
+
+    if [ "$NIGHT_PROFILE" = "max" ]; then
+        echo "Switching to NIGHT mode (Maximum Low-Light Boost)"
+        devmem 0x40076000 32 0x0A0 >/dev/null
+        devmem 0x40076004 32 0x240 >/dev/null
+        devmem 0x40076008 32 0x240 >/dev/null
+
+        devmem 0x40072044 32 0x120 >/dev/null
+        devmem 0x40072048 32 0x1C0 >/dev/null
+        devmem 0x4007204c 32 0x230 >/dev/null
+        devmem 0x40072050 32 0x288 >/dev/null
+        devmem 0x40072054 32 0x2D0 >/dev/null
+        devmem 0x40072058 32 0x308 >/dev/null
+        devmem 0x4007205c 32 0x338 >/dev/null
+        devmem 0x40072060 32 0x360 >/dev/null
+        devmem 0x40072064 32 0x380 >/dev/null
+        devmem 0x40072068 32 0x398 >/dev/null
+        devmem 0x4007206c 32 0x3AC >/dev/null
+        devmem 0x40072070 32 0x3BE >/dev/null
+        devmem 0x40072074 32 0x3CE >/dev/null
+        devmem 0x40072078 32 0x3DC >/dev/null
+        devmem 0x4007207c 32 0x3E8 >/dev/null
+
+        $ISP_CMD 0 1 0 0 2>/dev/null
+        sleep 1
+        $ISP_CMD --i2c-write 305E 03FF >/dev/null
+    else
+        echo "Switching to NIGHT mode (Balanced)"
+        devmem 0x40076000 32 0x105 >/dev/null
+        devmem 0x40076004 32 0x105 >/dev/null
+        devmem 0x40076008 32 0x105 >/dev/null
+
+        devmem 0x40072044 32 0x0B0 >/dev/null
+        devmem 0x40072048 32 0x130 >/dev/null
+        devmem 0x4007204c 32 0x195 >/dev/null
+        devmem 0x40072050 32 0x1E8 >/dev/null
+        devmem 0x40072054 32 0x22C >/dev/null
+        devmem 0x40072058 32 0x264 >/dev/null
+        devmem 0x4007205c 32 0x294 >/dev/null
+        devmem 0x40072060 32 0x2BC >/dev/null
+        devmem 0x40072064 32 0x2E0 >/dev/null
+        devmem 0x40072068 32 0x300 >/dev/null
+        devmem 0x4007206c 32 0x31C >/dev/null
+        devmem 0x40072070 32 0x334 >/dev/null
+        devmem 0x40072074 32 0x34A >/dev/null
+        devmem 0x40072078 32 0x35E >/dev/null
+        devmem 0x4007207c 32 0x370 >/dev/null
+
+        $ISP_CMD 0 2 0 0 2>/dev/null
+        sleep 1
+        $ISP_CMD --i2c-write 305E 0030 >/dev/null
+    fi
+
+    echo "night" > "$STATE_FILE"
+}
+
+get_majestic_night() {
+    host="127.0.0.1"
+    wget -qO- "http://${host}/metrics" 2>/dev/null | awk '/^picture_night / {print $2}'
+}
+
+case "$1" in
+    day|off|0)
+        init_hw
+        set_day
+        ;;
+    night|on|1)
+        init_hw
+        set_night
+        ;;
+    status)
+        ldr_hex=$(devmem 0x100200fc 2>/dev/null)
+        luma_hex=$(devmem 0x40073004 2>/dev/null)
+        echo "Mode: $(cat "$STATE_FILE" 2>/dev/null || echo unknown) | Trigger: $TRIGGER | Profile: $NIGHT_PROFILE | LDR: $((ldr_hex)) ($ldr_hex) | Luma: $((luma_hex)) ($luma_hex)"
+        $ISP_CMD --i2c-read 3012
+        $ISP_CMD --i2c-read 305E
+        ;;
+    daemon)
+        wait_for_pipeline
+        init_hw
+        cur_mode=""
+        while true; do
+            if [ "$TRIGGER" = "majestic" ]; then
+                pn=$(get_majestic_night)
+                if [ "$pn" = "1" ] && [ "$cur_mode" != "night" ]; then
+                    set_night
+                    cur_mode="night"
+                elif [ "$pn" = "0" ] && [ "$cur_mode" != "day" ]; then
+                    set_day
+                    cur_mode="day"
+                fi
+            else
+                ldr_hex=$(devmem 0x100200fc 2>/dev/null)
+                ldr=$((ldr_hex))
+                if [ "$ldr" -ge 20 ] && [ "$cur_mode" != "night" ]; then
+                    set_night
+                    cur_mode="night"
+                elif [ "$ldr" -le 15 ] && [ "$cur_mode" != "day" ]; then
+                    set_day
+                    cur_mode="day"
+                fi
+            fi
+            sleep 3
+        done
+        ;;
+    *)
+        echo "Usage: $0 {day|night|status|daemon}"
+        exit 1
+        ;;
+esac

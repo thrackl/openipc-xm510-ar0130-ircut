@@ -1,0 +1,9 @@
+# Trigger source:
+#   "ldr"      - Use onboard SAR-ADC light sensor (0x100200fc) with hysteresis (default)
+#   "majestic" - Follow Majestic's solar/night state via /metrics (picture_night)
+TRIGGER="ldr"
+
+# Night exposure & ISP profile:
+#   "balanced" - 1/50s exposure + 1.5x sensor gain (recommended with active IR LEDs)
+#   "max"      - 1/25s exposure + max sensor gain + steep DRC (recommended without IR LEDs)
+NIGHT_PROFILE="balanced"

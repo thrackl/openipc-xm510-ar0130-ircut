@@ -1,0 +1,26 @@
+#!/bin/sh
+
+DAEMON="/usr/sbin/ircut"
+PIDFILE="/var/run/ircut.pid"
+
+case "$1" in
+    start)
+        echo "Starting IR-Cut daemon..."
+        start-stop-daemon -S -b -m -p "$PIDFILE" -x "$DAEMON" -- daemon
+        ;;
+    stop)
+        echo "Stopping IR-Cut daemon..."
+        start-stop-daemon -K -p "$PIDFILE" 2>/dev/null
+        killall ircut 2>/dev/null
+        rm -f "$PIDFILE"
+        ;;
+    restart)
+        "$0" stop
+        sleep 1
+        "$0" start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
