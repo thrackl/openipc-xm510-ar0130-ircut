@@ -45,20 +45,22 @@ init_hw() {
 
 pulse_ircut() {
     dir=$1
-    for i in 1 2; do
-        devmem 0x10020104 32 "$dir" >/dev/null
-        devmem 0x10020100 32 0x1acce551 >/dev/null
-        devmem 0x10020108 32 0x01 >/dev/null
-        usleep 300000
-        devmem 0x10020108 32 0x00 >/dev/null
-        devmem 0x10020100 32 0x00000000 >/dev/null
-        usleep 200000
-    done
+    devmem 0x100200a4 32 0x80 >/dev/null
+    devmem 
+
+0x100200a0 32 0x00 >/dev/null
+    devmem 0x10020100 32 0x1acce551 >/dev/null
+    devmem 0x10020104 32 "$dir" >/dev/null
+    devmem 0x10020108 32 0x01 >/dev/null
+    usleep 200000
+    devmem 0x10020108 32 0x00 >/dev/null
+    devmem 0x10020100 32 0x00000000 >/dev/null
+    devmem 0x100200a0 32 0x80 >/dev/null
 }
 
 set_day() {
     echo "Switching to DAY mode"
-    pulse_ircut 1
+    pulse_ircut 0
 
     # Restore full color mode & daytime AWB gains
     devmem 0x40071018 32 0x000 >/dev/null
@@ -90,7 +92,7 @@ set_day() {
 }
 
 set_night() {
-    pulse_ircut 0
+    pulse_ircut 1
     devmem 0x40071018 32 0x100 >/dev/null
     devmem 0x40071000 32 0x01 >/dev/null
 
