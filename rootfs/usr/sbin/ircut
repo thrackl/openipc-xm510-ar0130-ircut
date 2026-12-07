@@ -46,9 +46,7 @@ init_hw() {
 pulse_ircut() {
     dir=$1
     devmem 0x100200a4 32 0x80 >/dev/null
-    devmem 
-
-0x100200a0 32 0x00 >/dev/null
+    devmem 0x100200a0 32 0x00 >/dev/null
     devmem 0x10020100 32 0x1acce551 >/dev/null
     devmem 0x10020104 32 "$dir" >/dev/null
     devmem 0x10020108 32 0x01 >/dev/null
